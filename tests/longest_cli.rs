@@ -1,0 +1,98 @@
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::{self, Command, Output},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new(case: &str) -> Self {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock is after the epoch")
+            .as_nanos();
+        let path = env::temp_dir().join(format!("textstat-{case}-{}-{timestamp}", process::id()));
+        fs::create_dir(&path).expect("create test directory");
+        Self(path)
+    }
+
+    fn write_input(&self, text: &str) {
+        fs::write(self.0.join("f"), text).expect("write input file");
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_textstat"))
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+            .expect("textstat runs")
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn assert_success(output: Output, expected_stdout: &[u8]) {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.stdout, expected_stdout);
+    assert!(output.stderr.is_empty());
+}
+
+// acceptance: #21 A1
+#[test]
+fn longest_uses_unicode_whitespace_and_scalar_lengths() {
+    let directory = TestDirectory::new("unicode");
+    directory.write_input("猫猫猫\u{2003}Pear! fig");
+    assert_success(directory.run(&["longest", "f"]), b"Pear!\n");
+}
+
+// acceptance: #21 A2
+#[test]
+fn longest_keeps_the_first_word_across_lines_when_lengths_tie() {
+    let directory = TestDirectory::new("tie");
+    directory.write_input("a plum\npear");
+    assert_success(directory.run(&["longest", "f"]), b"plum\n");
+}
+
+// acceptance: #21 A3
+#[test]
+fn longest_prints_one_lf_for_files_without_words() {
+    let directory = TestDirectory::new("empty");
+    for input in ["", " \t\n"] {
+        directory.write_input(input);
+        assert_success(directory.run(&["longest", "f"]), b"\n");
+    }
+}
+
+// acceptance: #21 A4
+#[test]
+fn count_keeps_its_exact_plain_text_and_json_output() {
+    let directory = TestDirectory::new("count");
+    directory.write_input("one two\n");
+    assert_success(directory.run(&["count", "f"]), b"lines=1 words=2 chars=8\n");
+    assert_success(
+        directory.run(&["count", "f", "--json"]),
+        b"{\"lines\":1,\"words\":2,\"chars\":8}\n",
+    );
+}
+
+// acceptance: #21 A5
+#[test]
+fn longest_distinguishes_missing_arguments_from_a_missing_file() {
+    let directory = TestDirectory::new("errors");
+
+    let usage = directory.run(&["longest"]);
+    assert_eq!(usage.status.code(), Some(2));
+    assert!(usage.stdout.is_empty());
+    assert_eq!(usage.stderr, b"usage: textstat longest <file>\n");
+
+    let missing = directory.run(&["longest", "missing.txt"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert!(missing.stderr.starts_with(b"error: missing.txt:"));
+}

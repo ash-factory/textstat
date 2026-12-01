@@ -1,4 +1,5 @@
-//! The command: `textstat --version`, `textstat greet <name>`, `textstat count <file> [--json]`.
+//! The command: `textstat --version`, `textstat greet <name>`, `textstat count <file> [--json]`,
+//! and `textstat longest <file>`.
 use std::{path::Path, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -42,6 +43,20 @@ fn main() -> ExitCode {
                     ExitCode::from(1)
                 }
             }
+        }
+        ["longest", file] => match textstat::longest_word_file(Path::new(file)) {
+            Ok(word) => {
+                println!("{word}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {file}: {error}");
+                ExitCode::from(1)
+            }
+        },
+        ["longest", ..] => {
+            eprintln!("usage: textstat longest <file>");
+            ExitCode::from(2)
         }
         _ => {
             eprintln!(
