@@ -1,9 +1,16 @@
 //! The command: `textstat --version`, `textstat greet <name>`, `textstat count <file> [--json]`,
 //! and `textstat longest <file>`.
-use std::{path::Path, process::ExitCode};
+use std::{ffi::OsString, path::Path, process::ExitCode};
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        eprintln!("error: arguments must be valid UTF-8");
+        return ExitCode::from(2);
+    };
     match args
         .iter()
         .map(String::as_str)

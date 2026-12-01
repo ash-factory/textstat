@@ -1,5 +1,7 @@
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     path::PathBuf,
     process::{self, Command, Output},
     time::{SystemTime, UNIX_EPOCH},
@@ -22,7 +24,7 @@ impl TestDirectory {
         fs::write(self.0.join("f"), text).expect("write input file");
     }
 
-    fn run(&self, args: &[&str]) -> Output {
+    fn run(&self, args: &[impl AsRef<OsStr>]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_textstat"))
             .current_dir(&self.0)
             .args(args)
@@ -95,4 +97,22 @@ fn longest_distinguishes_missing_arguments_from_a_missing_file() {
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
     assert!(missing.stderr.starts_with(b"error: missing.txt:"));
+}
+
+#[cfg(unix)]
+// acceptance: #24 A1
+#[test]
+fn file_commands_report_a_non_utf8_filename_without_panicking() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let directory = TestDirectory::new("non-utf8-filename");
+    let filename = OsStr::from_bytes(b"bad\xff.txt");
+    fs::write(directory.0.join(filename), b"hello worldish\n").expect("write input file");
+
+    for command in ["longest", "count"] {
+        let output = directory.run(&[OsStr::new(command), filename]);
+        assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");
+        assert!(output.stdout.is_empty(), "{command}: {output:?}");
+        assert_eq!(output.stderr, b"error: arguments must be valid UTF-8\n");
+    }
 }
