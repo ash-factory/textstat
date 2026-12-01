@@ -67,7 +67,8 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: textstat --version | textstat greet <name> | textstat count <file> [--json]"
+                "usage: textstat --version | textstat greet <name> | \
+                 textstat count <file> [--json] | textstat longest <file>"
             );
             ExitCode::from(2)
         }
