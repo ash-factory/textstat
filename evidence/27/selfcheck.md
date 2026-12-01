@@ -1,0 +1,4 @@
+| NN | app commit | build | transcript | ran | expected | seen | result |
+|---|---|---|---|---|---|---|---|
+| 01 | 34a64d5f2f6cf549ccb9ccf6dc13d986aa171919 | target/release/textstat with APP_COMMIT set | 01-broken-pipe-fail.md | longest with a reader that stops after 20 bytes and with a reader closed before launch | Quiet exit in both cases | Both exited 101 with a broken-pipe panic | fail |
+| 02 | ec44bd80448f1b1e5e2d75433cf2711a2a80cb39 | bin=target/debug/textstat commit=ec44bd80448f1b1e5e2d75433cf2711a2a80cb39 | 02-broken-pipe-pass.md | Both pipe cases on debug and release, plus normal, empty, missing, and stdout write error cases on release | Both pipe cases exit quietly; normal and empty input still print; missing files and other write errors exit 1 | Both pipe cases exited 0 with empty stderr; normal and empty input printed the expected bytes; missing file and full device reported errors and exited 1 | pass |
