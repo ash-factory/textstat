@@ -24,12 +24,14 @@ impl TestDirectory {
         fs::write(self.0.join("f"), text).expect("write input file");
     }
 
+    fn command(&self, args: &[impl AsRef<OsStr>]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_textstat"));
+        command.current_dir(&self.0).args(args);
+        command
+    }
+
     fn run(&self, args: &[impl AsRef<OsStr>]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_textstat"))
-            .current_dir(&self.0)
-            .args(args)
-            .output()
-            .expect("textstat runs")
+        self.command(args).output().expect("textstat runs")
     }
 }
 
@@ -93,6 +95,98 @@ fn longest_exits_quietly_when_its_pipe_reader_closes() {
     assert_eq!(prefix, [b'x'; 20]);
     assert_success(early_close, b"");
     assert_success(already_closed, b"");
+}
+
+#[cfg(target_os = "linux")]
+// acceptance: #29 A1
+#[test]
+fn cli_handles_broken_pipes_and_full_output_streams() {
+    use std::{fs::OpenOptions, io::Read, process::Stdio};
+
+    let directory = TestDirectory::new("output-errors");
+    fs::write(directory.0.join("small"), b"one two\n").expect("write count input");
+    directory.write_input("猫猫猫\u{2003}Pear! fig");
+    let full = || {
+        OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full")
+    };
+
+    for args in [
+        &["count", "small"][..],
+        &["count", "small", "--json"],
+        &["--version"],
+        &["greet", "Ada"],
+        &["longest", "f"],
+    ] {
+        let (reader, writer) = std::io::pipe().expect("create stdout pipe");
+        drop(reader);
+        let closed = directory
+            .command(args)
+            .stdout(writer)
+            .output()
+            .expect("run textstat with a closed stdout reader");
+        assert_eq!(closed.status.code(), Some(0), "{args:?}: {closed:?}");
+        assert!(closed.stderr.is_empty(), "{args:?}: {closed:?}");
+
+        let output = directory
+            .command(args)
+            .stdout(full())
+            .output()
+            .expect("run textstat with full stdout");
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert_eq!(
+            output.stderr, b"error: stdout: No space left on device (os error 28)\n",
+            "{args:?}"
+        );
+    }
+
+    let mut greeting = directory
+        .command(&["greet", &"A".repeat(70_000)])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn long greeting");
+    let mut reader = greeting.stdout.take().expect("get stdout reader");
+    let mut prefix = [0; 20];
+    reader
+        .read_exact(&mut prefix)
+        .expect("read greeting prefix");
+    drop(reader);
+    assert_eq!(&prefix, b"Hello, AAAAAAAAAAAAA");
+    assert_success(greeting.wait_with_output().expect("wait for textstat"), b"");
+
+    for (args, status) in [(&["longest"][..], 2), (&["longest", "missing.txt"][..], 1)] {
+        let (reader, writer) = std::io::pipe().expect("create stderr pipe");
+        drop(reader);
+        let closed = directory
+            .command(args)
+            .stderr(writer)
+            .output()
+            .expect("run textstat with a closed stderr reader");
+        assert_eq!(closed.status.code(), Some(status), "{args:?}: {closed:?}");
+        assert!(closed.stdout.is_empty(), "{args:?}: {closed:?}");
+
+        let output = directory
+            .command(args)
+            .stderr(full())
+            .output()
+            .expect("run textstat with full stderr");
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert_eq!(
+            output.stdout, b"error: stderr: No space left on device (os error 28)\n",
+            "{args:?}"
+        );
+    }
+
+    let both_full = directory
+        .command(&["greet", "Ada"])
+        .stdout(full())
+        .stderr(full())
+        .status()
+        .expect("run textstat with both streams full");
+    assert_eq!(both_full.code(), Some(1));
 }
 
 // acceptance: #21 A2

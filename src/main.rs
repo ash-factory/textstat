@@ -2,6 +2,7 @@
 //! and `textstat longest <file>`.
 use std::{
     ffi::OsString,
+    fmt,
     io::{self, ErrorKind, Write},
     path::Path,
     process::ExitCode,
@@ -13,8 +14,7 @@ fn main() -> ExitCode {
         .map(OsString::into_string)
         .collect::<Result<Vec<_>, _>>()
     else {
-        eprintln!("error: arguments must be valid UTF-8");
-        return ExitCode::from(2);
+        return write_diagnostic(2, format_args!("error: arguments must be valid UTF-8"));
     };
     match args
         .iter()
@@ -22,64 +22,55 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["--version"] => {
-            println!("{}", textstat::version());
-            ExitCode::SUCCESS
-        }
+        ["--version"] => write_result(format_args!("{}", textstat::version())),
         ["greet", name] => match textstat::greet(name) {
-            Some(text) => {
-                println!("{text}");
-                ExitCode::SUCCESS
-            }
-            None => {
-                eprintln!("error: greet needs a name");
-                ExitCode::from(2)
-            }
+            Some(text) => write_result(format_args!("{text}")),
+            None => write_diagnostic(2, format_args!("error: greet needs a name")),
         },
         args @ (["count", file] | ["count", file, "--json"]) => {
             match textstat::count_file(Path::new(file)) {
-                Ok(counts) if args.len() == 3 => {
-                    println!("{}", counts.to_json());
-                    ExitCode::SUCCESS
-                }
+                Ok(counts) if args.len() == 3 => write_result(format_args!("{}", counts.to_json())),
                 Ok(textstat::Counts {
                     lines,
                     words,
                     chars,
-                }) => {
-                    println!("lines={lines} words={words} chars={chars}");
-                    ExitCode::SUCCESS
-                }
-                Err(error) => {
-                    eprintln!("error: {file}: {error}");
-                    ExitCode::from(1)
-                }
+                }) => write_result(format_args!("lines={lines} words={words} chars={chars}")),
+                Err(error) => write_diagnostic(1, format_args!("error: {file}: {error}")),
             }
         }
         ["longest", file] => match textstat::longest_word_file(Path::new(file)) {
-            Ok(word) => match writeln!(io::stdout().lock(), "{word}") {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) if error.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("error: stdout: {error}");
-                    ExitCode::from(1)
-                }
-            },
-            Err(error) => {
-                eprintln!("error: {file}: {error}");
-                ExitCode::from(1)
-            }
+            Ok(word) => write_result(format_args!("{word}")),
+            Err(error) => write_diagnostic(1, format_args!("error: {file}: {error}")),
         },
-        ["longest", ..] => {
-            eprintln!("usage: textstat longest <file>");
-            ExitCode::from(2)
-        }
-        _ => {
-            eprintln!(
+        ["longest", ..] => write_diagnostic(2, format_args!("usage: textstat longest <file>")),
+        _ => write_diagnostic(
+            2,
+            format_args!(
                 "usage: textstat --version | textstat greet <name> | \
                  textstat count <file> [--json] | textstat longest <file>"
-            );
-            ExitCode::from(2)
+            ),
+        ),
+    }
+}
+
+fn write_result(line: fmt::Arguments<'_>) -> ExitCode {
+    let result = writeln!(io::stdout().lock(), "{line}");
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(error) => write_diagnostic(1, format_args!("error: stdout: {error}")),
+    }
+}
+
+fn write_diagnostic(status: u8, line: fmt::Arguments<'_>) -> ExitCode {
+    let result = writeln!(io::stderr().lock(), "{line}");
+    match result {
+        Ok(()) => ExitCode::from(status),
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => ExitCode::from(status),
+        Err(error) => {
+            // Try the other stream once in case stderr cannot carry the diagnostic.
+            let _ = writeln!(io::stdout().lock(), "error: stderr: {error}");
+            ExitCode::FAILURE
         }
     }
 }
