@@ -96,3 +96,20 @@ fn longest_distinguishes_missing_arguments_from_a_missing_file() {
     assert!(missing.stdout.is_empty());
     assert!(missing.stderr.starts_with(b"error: missing.txt:"));
 }
+
+// acceptance: #23 A1
+#[test]
+fn general_usage_lists_longest_for_bare_invocation_and_help() {
+    let directory = TestDirectory::new("general-usage");
+    for args in [&[][..], &["--help"][..]] {
+        let usage = directory.run(args);
+        assert_eq!(usage.status.code(), Some(2), "args: {args:?}");
+        assert!(usage.stdout.is_empty(), "args: {args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&usage.stderr),
+            "usage: textstat --version | textstat greet <name> | \
+             textstat count <file> [--json] | textstat longest <file>\n",
+            "args: {args:?}"
+        );
+    }
+}
