@@ -47,6 +47,25 @@ fn count(text: &str) -> Counts {
     }
 }
 
+/// Return the first longest whitespace-separated word in a UTF-8 file.
+///
+/// Length is measured in Unicode scalar values. A file without words yields an empty string.
+pub fn longest_word_file(path: &Path) -> io::Result<String> {
+    let text = fs::read_to_string(path)?;
+    let mut longest = "";
+    let mut longest_length = 0;
+
+    for word in text.split_whitespace() {
+        let length = word.chars().count();
+        if length > longest_length {
+            longest = word;
+            longest_length = length;
+        }
+    }
+
+    Ok(longest.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
