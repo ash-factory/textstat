@@ -1,0 +1,3 @@
+| NN | app commit | build | transcript | ran | expected | seen | result |
+|---|---|---|---|---|---|---|---|
+| 01 | 0d9971435b91e941c95c82454d9a932761fd1b08 | bin=target/debug/textstat commit=0d9971435b91e941c95c82454d9a932761fd1b08 | 01-longest-pass.md | Version, longest on Unicode, tied, empty, and whitespace-only files, count in plain text and JSON, longest without a path and with a missing file | Build commit, Pear! and plum with LF, one LF for each file without words, exact counts in both modes, usage on stderr for exit 2 and a file error on stderr for exit 1 | Commit, stdout, stderr, and exit codes matched in all nine runs | pass |
