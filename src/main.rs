@@ -1,6 +1,11 @@
 //! The command: `textstat --version`, `textstat greet <name>`, `textstat count <file> [--json]`,
 //! and `textstat longest <file>`.
-use std::{ffi::OsString, path::Path, process::ExitCode};
+use std::{
+    ffi::OsString,
+    io::{self, ErrorKind, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 fn main() -> ExitCode {
     let Ok(args) = std::env::args_os()
@@ -52,10 +57,14 @@ fn main() -> ExitCode {
             }
         }
         ["longest", file] => match textstat::longest_word_file(Path::new(file)) {
-            Ok(word) => {
-                println!("{word}");
-                ExitCode::SUCCESS
-            }
+            Ok(word) => match writeln!(io::stdout().lock(), "{word}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) if error.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: stdout: {error}");
+                    ExitCode::from(1)
+                }
+            },
             Err(error) => {
                 eprintln!("error: {file}: {error}");
                 ExitCode::from(1)

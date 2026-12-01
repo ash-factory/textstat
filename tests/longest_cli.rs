@@ -53,6 +53,48 @@ fn longest_uses_unicode_whitespace_and_scalar_lengths() {
     assert_success(directory.run(&["longest", "f"]), b"Pear!\n");
 }
 
+#[cfg(unix)]
+// acceptance: #27 A1
+#[test]
+fn longest_exits_quietly_when_its_pipe_reader_closes() {
+    use std::{io::Read, process::Stdio};
+
+    let directory = TestDirectory::new("broken-pipe");
+    fs::write(
+        directory.0.join("long.txt"),
+        format!("short {}\n", "x".repeat(200_000)),
+    )
+    .expect("write long input file");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_textstat"))
+        .current_dir(&directory.0)
+        .args(["longest", "long.txt"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn textstat");
+    let mut reader = child.stdout.take().expect("get stdout pipe");
+    let mut prefix = [0; 20];
+    reader
+        .read_exact(&mut prefix)
+        .expect("read the word prefix");
+    drop(reader);
+    let early_close = child.wait_with_output().expect("wait for textstat");
+
+    directory.write_input("猫猫猫\u{2003}Pear! fig");
+    let (reader, writer) = std::io::pipe().expect("create stdout pipe");
+    drop(reader);
+    let already_closed = Command::new(env!("CARGO_BIN_EXE_textstat"))
+        .current_dir(&directory.0)
+        .args(["longest", "f"])
+        .stdout(writer)
+        .output()
+        .expect("textstat runs with a closed pipe reader");
+
+    assert_eq!(prefix, [b'x'; 20]);
+    assert_success(early_close, b"");
+    assert_success(already_closed, b"");
+}
+
 // acceptance: #21 A2
 #[test]
 fn longest_keeps_the_first_word_across_lines_when_lengths_tie() {
